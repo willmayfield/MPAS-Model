@@ -8,6 +8,8 @@
 !=================================================================================================================
  module mpas_atmphys_driver_microphysics
  use mpas_dmpar, only: IO_NODE
+ use mpas_derived_types,only: MPAS_LOG_CRIT,MPAS_LOG_WARN
+ use mpas_log,only: mpas_log_write
  use mpas_kind_types
  use mpas_pool_routines
  use mpas_timer, only : mpas_timer_start, mpas_timer_stop
@@ -111,6 +113,7 @@
  character(len=StrKIND),pointer:: nssl_moments
  logical,pointer:: config_tempo_aerosolaware,config_tempo_hailaware
  logical,pointer:: config_tempo_ml_for_bl_nc
+ integer,pointer:: config_spp_mp
 !-----------------------------------------------------------------------------------------------------------------
 
  call mpas_pool_get_config(configs,'config_microp_scheme',microp_scheme)
@@ -118,6 +121,7 @@
  call mpas_pool_get_config(configs,'config_tempo_hailaware',config_tempo_hailaware)
  call mpas_pool_get_config(configs,'config_tempo_aerosolaware',config_tempo_aerosolaware)
  call mpas_pool_get_config(configs,'config_tempo_ml_for_bl_nc',config_tempo_ml_for_bl_nc)
+ call mpas_pool_get_config(configs,'config_spp_mp',config_spp_mp)
 
 !sounding variables:
  if(.not.allocated(rho_p) ) allocate(rho_p(ims:ime,kms:kme,jms:jme) )
@@ -230,6 +234,12 @@
           if (config_tempo_ml_for_bl_nc) then
              if(.not.allocated(cldfrac_p) ) allocate(cldfrac_p(ims:ime,kms:kme,jms:jme))
              if(.not.allocated(qcbl_p) ) allocate(qcbl_p(ims:ime,kms:kme,jms:jme))
+          endif
+
+          !SPP pattern; left unallocated when SPP is off, so tempo_run sees spp_pattern as not present:
+          if (config_spp_mp > 0) then
+             if(.not.allocated(pattern_spp_mp)) allocate(pattern_spp_mp(ims:ime,kms:kme,jms:jme))
+             pattern_spp_mp(:,:,:) = 0._RKIND
           endif
 
         case("mp_nssl2m")
@@ -394,6 +404,8 @@
              if(allocated(qcbl_p) ) deallocate(qcbl_p)
           endif
 
+          if(allocated(pattern_spp_mp)) deallocate(pattern_spp_mp)
+
         case("mp_nssl2m")
           if(allocated(qh_p) ) deallocate(qh_p )
           if(allocated(nc_p) ) deallocate(nc_p )
@@ -487,6 +499,8 @@
          refl10cm_from_melting_flag=config_tempo_refl10cm_from_melting, &
          ml_for_bl_nc_flag=config_tempo_ml_for_bl_nc, tempo_cfgs=tempo_cfgs)
 
+       call init_spp_tempo(configs)
+
        if (config_tempo_aerosolaware) then
           call init_tempo_aerosols_forMPAS(do_restart,dminfo,mesh,state,time_lev,diag_physics)
        endif
@@ -508,6 +522,121 @@
 !call mpas_log_write('--- end subroutine init_microphysics:')
 
  end subroutine init_microphysics
+
+!=================================================================================================================
+ subroutine init_spp_tempo(configs)
+!=================================================================================================================
+!SPP for the TEMPO microphysics scheme: sets the TEMPO SPP options from config_spp_mp (bitmask: 1 = graupel
+!intercept, 2 = cloud droplet shape parameter, 4 = droplet activation and dust ice nucleation). The amplitude
+!(standard deviation) of the SPPT pattern, config_sppt_1, is the SPP amplitude; config_spp_mp_stddev_cutoff is
+!the cutoff. TEMPO uses their product to keep the nucleation perturbation non-negative.
+
+!input arguments:
+ type(mpas_pool_type),intent(in):: configs
+
+!local pointers:
+ integer,pointer:: config_spp_mp
+#ifdef STOCHASTIC_PHYSICS
+ logical,pointer:: config_tempo_hailaware
+ logical,pointer:: do_sppt,config_sppt_sfclimit,config_sppt_logit
+ real(kind=RKIND),pointer:: config_sppt_1,config_spp_mp_stddev_cutoff
+
+!local variables:
+ character(len=StrKIND):: errmsg
+ integer:: errflg
+#endif
+!-----------------------------------------------------------------------------------------------------------------
+
+ call mpas_pool_get_config(configs,'config_spp_mp',config_spp_mp)
+ if(config_spp_mp <= 0) return
+
+#ifdef STOCHASTIC_PHYSICS
+ if(config_spp_mp > 7) &
+    call mpas_log_write('config_spp_mp must be between 0 and 7, but is $i',intArgs=(/config_spp_mp/), &
+                        messageType=MPAS_LOG_CRIT)
+
+ call mpas_pool_get_config(configs,'do_sppt',do_sppt)
+ if(.not. do_sppt) &
+    call mpas_log_write('config_spp_mp > 0 requires do_sppt = true to generate the perturbation pattern', &
+                        messageType=MPAS_LOG_CRIT)
+
+ call mpas_pool_get_config(configs,'config_sppt_1',config_sppt_1)
+ call mpas_pool_get_config(configs,'config_spp_mp_stddev_cutoff',config_spp_mp_stddev_cutoff)
+ call mpas_pool_get_config(configs,'config_sppt_sfclimit',config_sppt_sfclimit)
+ call mpas_pool_get_config(configs,'config_sppt_logit',config_sppt_logit)
+ call mpas_pool_get_config(configs,'config_tempo_hailaware',config_tempo_hailaware)
+
+ call tempo_cfgs%set_spp_options(spp_mp=config_spp_mp,spp_amplitude=config_sppt_1, &
+                                 spp_stddev_cutoff=config_spp_mp_stddev_cutoff,errflg=errflg,errmsg=errmsg)
+ if(errflg /= 0) call mpas_log_write(trim(errmsg),messageType=MPAS_LOG_CRIT)
+
+!TEMPO uses only the lowest model level of the pattern, which the SPPT surface taper sets to zero:
+ if(config_sppt_sfclimit) &
+    call mpas_log_write('config_sppt_sfclimit = true zeroes the SPPT pattern at the lowest model level, ' // &
+                        'which is the only level used by TEMPO SPP; set config_sppt_sfclimit = false', &
+                        messageType=MPAS_LOG_CRIT)
+ if(config_sppt_logit) &
+    call mpas_log_write('config_sppt_logit = true: the TEMPO SPP pattern is not a plain Gaussian', &
+                        messageType=MPAS_LOG_WARN)
+ if(btest(config_spp_mp,0) .and. config_tempo_hailaware) &
+    call mpas_log_write('config_spp_mp includes 1 (graupel intercept), which has no effect when ' // &
+                        'config_tempo_hailaware = true', messageType=MPAS_LOG_WARN)
+
+ call mpas_log_write('TEMPO SPP: config_spp_mp = $i, amplitude (config_sppt_1) = $r, cutoff = $r', &
+                     intArgs=(/config_spp_mp/),realArgs=(/config_sppt_1,config_spp_mp_stddev_cutoff/))
+#else
+ call mpas_log_write('config_spp_mp > 0 requires a build with STOCHASTIC_PHYSICS', messageType=MPAS_LOG_CRIT)
+#endif
+
+ end subroutine init_spp_tempo
+
+#ifdef STOCHASTIC_PHYSICS
+!=================================================================================================================
+ subroutine spp_mp_from_MPAS(configs,tend_physics,its,ite)
+!=================================================================================================================
+!SPP for the TEMPO microphysics scheme: reuse the SPPT pattern, which is centered on 1, as the zero-mean
+!perturbation pattern_spp_mp, clipped at +/- config_spp_mp_stddev_cutoff * config_sppt_1. The pattern is
+!advanced in atm_do_timestep before atm_timestep, where the microphysics is called, so it is already valid at
+!the first time step.
+
+!input arguments:
+ type(mpas_pool_type),intent(in):: configs
+ type(mpas_pool_type),intent(in):: tend_physics
+
+ integer,intent(in):: its,ite
+
+!local variables:
+ integer:: i,k,j
+ real(kind=RKIND):: spp_pert,spp_limit
+
+!local pointers:
+ integer,pointer:: config_spp_mp
+ real(kind=RKIND),pointer:: config_sppt_1
+ real(kind=RKIND),pointer:: config_spp_mp_stddev_cutoff
+ real(kind=RKIND),dimension(:,:),pointer:: stoch_pattern_sppt
+!-----------------------------------------------------------------------------------------------------------------
+
+ call mpas_pool_get_config(configs,'config_spp_mp',config_spp_mp)
+ if(config_spp_mp <= 0 .or. .not.allocated(pattern_spp_mp)) return
+
+ call mpas_pool_get_config(configs,'config_sppt_1',config_sppt_1)
+ call mpas_pool_get_config(configs,'config_spp_mp_stddev_cutoff',config_spp_mp_stddev_cutoff)
+ call mpas_pool_get_array(tend_physics,'stoch_pattern_sppt',stoch_pattern_sppt)
+
+ spp_limit = config_spp_mp_stddev_cutoff * config_sppt_1
+
+ do j = jts,jte
+ do k = kts,kte
+ do i = its,ite
+    spp_pert = stoch_pattern_sppt(k,i) - 1._RKIND
+    if(spp_limit > 0._RKIND) spp_pert = max(min(spp_pert,spp_limit),-spp_limit)
+    pattern_spp_mp(i,k,j) = spp_pert
+ enddo
+ enddo
+ enddo
+
+ end subroutine spp_mp_from_MPAS
+#endif
 
 !=================================================================================================================
  subroutine driver_microphysics(configs,mesh,state,time_lev,diag,diag_physics,tend_physics,tend,itimestep,its,ite)
@@ -570,6 +699,9 @@
 
 !... initialization of soundings for non-hydrostatic dynamical cores.
  call microphysics_from_MPAS(configs,mesh,state,time_lev,diag,diag_physics,tend_physics,its,ite)
+#ifdef STOCHASTIC_PHYSICS
+ if(trim(microp_scheme) == "mp_tempo") call spp_mp_from_MPAS(configs,tend_physics,its,ite)
+#endif
 
 !... call to different cloud microphysics schemes:
  microp_select: select case(trim(microp_scheme))
@@ -607,7 +739,8 @@
             ng      = ng_p       , qb         = volg_p    , w      = w_p     , &
             nc      = nc_p       , nwfa       = nwfa_p    , nifa   = nifa_p  , &
             pii     = pi_p       , p          = pres_p    , dz     = dz_p    , &
-            qc_bl   = qcbl_p     , qcfrac_bl  = cldfrac_p                    , &          
+            qc_bl   = qcbl_p     , qcfrac_bl  = cldfrac_p                    , &
+            spp_pattern = pattern_spp_mp                                     , &
             ids = ids , ide = ide , jds = jds , jde = jde , kds = kds , kde = kde , &
             ims = ims , ime = ime , jms = jms , jme = jme , kms = kms , kme = kme , &
             its = its , ite = ite , jts = jts , jte = jte , kts = kts , kte = kte , &

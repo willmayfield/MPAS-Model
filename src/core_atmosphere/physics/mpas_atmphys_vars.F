@@ -608,6 +608,9 @@
     pattern_spp_pbl    !stochastic forcing for the MYMM PBL and surface layer schemes.
 
  real(kind=RKIND),dimension(:,:,:),allocatable:: &
+    pattern_spp_mp     !stochastic (SPP) pattern for the TEMPO microphysics scheme (allocated only when config_spp_mp > 0).
+
+ real(kind=RKIND),dimension(:,:,:),allocatable:: &
     pattern_spp_lsm, field_sf    !stochastic forcing for the RUC LSM
 
 !... MYJ PBL scheme (module_bl_myjpbl.F):

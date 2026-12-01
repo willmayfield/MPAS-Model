@@ -3159,6 +3159,16 @@
                      description="configuration for spp boundary layer"
                      possible_values="`0: off',`1: activated'"/>
 
+                <nml_option name="config_spp_mp" type="integer" default_value="0" in_defaults="false"
+                     units="-"
+                     description="SPP for TEMPO microphysics using the SPPT pattern (requires STOCHASTIC_PHYSICS and do_sppt = true). Bitmask as in Thompson: 1 = graupel intercept (no effect when config_tempo_hailaware = true), 2 = cloud droplet shape parameter, 4 = droplet activation and dust ice nucleation (aerosol-aware only); values add, e.g. 7 = all"
+                     possible_values="0-7"/>
+
+                <nml_option name="config_spp_mp_stddev_cutoff" type="real" default_value="2.5" in_defaults="false"
+                     units="-"
+                     description="clip the SPP microphysics pattern (the SPPT pattern minus 1) to +/- this many standard deviations, where the standard deviation is config_sppt_1; must be positive when config_spp_mp includes 4"
+                     possible_values="Positive real values"/>
+
                 <nml_option name="config_bucket_radt" type="real" default_value="1.0e9" in_defaults="false"
                      units="-"
                      description="threshold above which accumulated radiation diagnostics are reset"
