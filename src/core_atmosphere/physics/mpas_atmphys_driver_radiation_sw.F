@@ -999,8 +999,11 @@
  do i = its,ite
     spp_pert = stoch_pattern_sppt(k,i) - 1._RKIND
     if(spp_limit > 0._RKIND) spp_pert = max(min(spp_pert,spp_limit),-spp_limit)
-    recloud_p(i,k,j) = recloud_p(i,k,j) * (1._RKIND - spp_pert)
-    reice_p(i,k,j)   = reice_p(i,k,j)   * (1._RKIND - spp_pert)
+!RRTMG stops if the cloud water radius exceeds 60 microns or the cloud ice size exceeds 140 microns, while the
+!microphysics allows up to 50 (cloud water) and 125 (cloud ice) microns, so cap the perturbed radii just below
+!the RRTMG limits. snow is capped at 130 microns inside RRTMG:
+    recloud_p(i,k,j) = min(recloud_p(i,k,j) * (1._RKIND - spp_pert), 59.9e-6_RKIND)
+    reice_p(i,k,j)   = min(reice_p(i,k,j)   * (1._RKIND - spp_pert), 139.9e-6_RKIND)
     resnow_p(i,k,j)  = resnow_p(i,k,j)  * (1._RKIND - spp_pert)
  enddo
  enddo
