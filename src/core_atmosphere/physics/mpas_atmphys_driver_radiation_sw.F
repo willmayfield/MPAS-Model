@@ -8,6 +8,8 @@
 !=================================================================================================================
  module mpas_atmphys_driver_radiation_sw
  use mpas_kind_types
+ use mpas_derived_types,only: MPAS_LOG_CRIT,MPAS_LOG_WARN
+ use mpas_log,only: mpas_log_write
  use mpas_pool_routines
  use mpas_timer,only: mpas_timer_start,mpas_timer_stop
 
@@ -30,6 +32,9 @@
           driver_radiation_sw,     &
           init_radiation_sw,       &
           radconst
+#ifdef STOCHASTIC_PHYSICS
+ public:: spp_rad_from_MPAS
+#endif
 
 !MPAS driver for parameterization of shortwave radiation codes.
 !Laura D. Fowler (send comments to laura@ucar.edu).
@@ -897,6 +902,114 @@
  end subroutine radiation_sw_to_MPAS
 
 !=================================================================================================================
+ subroutine init_spp_rad(configs)
+!=================================================================================================================
+!SPP for the RRTMG radiation schemes: checks the settings needed to perturb the cloud effective radii of cloud
+!water, cloud ice, and snow with the SPPT pattern. The amplitude (standard deviation) of the SPPT pattern,
+!config_sppt_1, is the SPP amplitude; config_spp_rad_stddev_cutoff is the cutoff.
+
+!input arguments:
+ type(mpas_pool_type),intent(in):: configs
+
+!local pointers:
+ integer,pointer:: config_spp_rad
+#ifdef STOCHASTIC_PHYSICS
+ logical,pointer:: do_sppt,config_sppt_sfclimit
+ real(kind=RKIND),pointer:: config_sppt_1,config_spp_rad_stddev_cutoff
+#endif
+!-----------------------------------------------------------------------------------------------------------------
+
+ call mpas_pool_get_config(configs,'config_spp_rad',config_spp_rad)
+ if(config_spp_rad == 0) return
+
+#ifdef STOCHASTIC_PHYSICS
+ if(config_spp_rad /= 1) &
+    call mpas_log_write('config_spp_rad must be 0 or 1, but is $i',intArgs=(/config_spp_rad/), &
+                        messageType=MPAS_LOG_CRIT)
+
+ call mpas_pool_get_config(configs,'do_sppt',do_sppt)
+ if(.not. do_sppt) &
+    call mpas_log_write('config_spp_rad = 1 requires do_sppt = true to generate the perturbation pattern', &
+                        messageType=MPAS_LOG_CRIT)
+
+!has_reqc, has_reqi, and has_reqs are set to 1 in mpas_atmphys_manager only when config_microp_re = true, the
+!cloud microphysics scheme computes the effective radii, and the radiation schemes are rrtmg_lw and rrtmg_sw:
+ if(has_reqc == 0 .or. has_reqi == 0 .or. has_reqs == 0) &
+    call mpas_log_write('config_spp_rad = 1 requires config_microp_re = true, a cloud microphysics scheme ' // &
+                        'that computes the cloud effective radii, and config_radt_lw_scheme = rrtmg_lw and ' // &
+                        'config_radt_sw_scheme = rrtmg_sw', messageType=MPAS_LOG_CRIT)
+
+ call mpas_pool_get_config(configs,'config_sppt_1',config_sppt_1)
+ call mpas_pool_get_config(configs,'config_spp_rad_stddev_cutoff',config_spp_rad_stddev_cutoff)
+ call mpas_pool_get_config(configs,'config_sppt_sfclimit',config_sppt_sfclimit)
+
+ if(config_sppt_sfclimit) &
+    call mpas_log_write('config_sppt_sfclimit = true tapers the SPPT pattern to zero at the lowest model ' // &
+                        'level, which damps the SPP perturbations of the effective radii of low clouds', &
+                        messageType=MPAS_LOG_WARN)
+
+ call mpas_log_write('RRTMG SPP: config_spp_rad = $i, amplitude (config_sppt_1) = $r, cutoff = $r', &
+                     intArgs=(/config_spp_rad/),realArgs=(/config_sppt_1,config_spp_rad_stddev_cutoff/))
+#else
+ call mpas_log_write('config_spp_rad = 1 requires a build with STOCHASTIC_PHYSICS', messageType=MPAS_LOG_CRIT)
+#endif
+
+ end subroutine init_spp_rad
+
+#ifdef STOCHASTIC_PHYSICS
+!=================================================================================================================
+ subroutine spp_rad_from_MPAS(configs,tend_physics,itimestep,its,ite)
+!=================================================================================================================
+!SPP for the RRTMG radiation schemes: reuse the SPPT pattern, which is centered on 1, as the zero-mean
+!perturbation, clipped at +/- config_spp_rad_stddev_cutoff * config_sppt_1. As in GFS_rrtmg_pre in the UFS, the
+!effective radii of cloud water, cloud ice, and snow are multiplied by (1 - perturbation). Only the local arrays
+!recloud_p, reice_p, and resnow_p are perturbed, not re_cloud, re_ice, and re_snow in diag_physics.
+
+!input arguments:
+ type(mpas_pool_type),intent(in):: configs
+ type(mpas_pool_type),intent(in):: tend_physics
+
+ integer,intent(in):: itimestep,its,ite
+
+!local variables:
+ integer:: i,k,j
+ real(kind=RKIND):: spp_pert,spp_limit
+
+!local pointers:
+ integer,pointer:: config_spp_rad
+ real(kind=RKIND),pointer:: config_sppt_1
+ real(kind=RKIND),pointer:: config_spp_rad_stddev_cutoff
+ real(kind=RKIND),dimension(:,:),pointer:: stoch_pattern_sppt
+!-----------------------------------------------------------------------------------------------------------------
+
+ call mpas_pool_get_config(configs,'config_spp_rad',config_spp_rad)
+ if(config_spp_rad /= 1 .or. has_reqc == 0) return
+
+!the pattern is advanced after the physics are called, so it is not yet valid at the first time-step:
+ if(itimestep == 1) return
+
+ call mpas_pool_get_config(configs,'config_sppt_1',config_sppt_1)
+ call mpas_pool_get_config(configs,'config_spp_rad_stddev_cutoff',config_spp_rad_stddev_cutoff)
+ call mpas_pool_get_array(tend_physics,'stoch_pattern_sppt',stoch_pattern_sppt)
+
+ spp_limit = config_spp_rad_stddev_cutoff * config_sppt_1
+
+ do j = jts,jte
+ do k = kts,kte
+ do i = its,ite
+    spp_pert = stoch_pattern_sppt(k,i) - 1._RKIND
+    if(spp_limit > 0._RKIND) spp_pert = max(min(spp_pert,spp_limit),-spp_limit)
+    recloud_p(i,k,j) = recloud_p(i,k,j) * (1._RKIND - spp_pert)
+    reice_p(i,k,j)   = reice_p(i,k,j)   * (1._RKIND - spp_pert)
+    resnow_p(i,k,j)  = resnow_p(i,k,j)  * (1._RKIND - spp_pert)
+ enddo
+ enddo
+ enddo
+
+ end subroutine spp_rad_from_MPAS
+#endif
+
+!=================================================================================================================
  subroutine init_radiation_sw(dminfo,configs,mesh,atm_input,diag,diag_physics,state,time_lev)
 !=================================================================================================================
 
@@ -919,6 +1032,9 @@
 !-----------------------------------------------------------------------------------------------------------------
 
  call mpas_pool_get_config(configs,'config_radt_sw_scheme',radt_sw_scheme)
+
+!initialization of SPP for the RRTMG radiation schemes:
+ call init_spp_rad(configs)
 
 !call to shortwave radiation scheme:
  radiation_sw_select: select case (trim(radt_sw_scheme))
@@ -978,6 +1094,9 @@
 
 !copy MPAS arrays to local arrays:
  call radiation_sw_from_MPAS(configs,mesh,state,time_lev,diag_physics,atm_input,sfc_input,xtime_s,its,ite)
+#ifdef STOCHASTIC_PHYSICS
+ if(trim(radt_sw_scheme) == "rrtmg_sw") call spp_rad_from_MPAS(configs,tend_physics,itimestep,its,ite)
+#endif
 
 ! This should be OMP MASTER with barrier afterwards or OMP SINGLE, since declin and solcon
 ! are global variables in mpas_atmphys_vars.F and race conditions may occur otherwise!

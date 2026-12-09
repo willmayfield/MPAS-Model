@@ -17,6 +17,9 @@
  use mpas_atmphys_camrad_init
  use mpas_atmphys_rrtmg_lwinit
  use mpas_atmphys_vars
+#ifdef STOCHASTIC_PHYSICS
+ use mpas_atmphys_driver_radiation_sw,only: spp_rad_from_MPAS
+#endif
 
 !wrf physics:
  use module_ra_cam            
@@ -870,11 +873,12 @@
  end subroutine init_radiation_lw
 
 !=================================================================================================================
- subroutine driver_radiation_lw(xtime_s,configs,mesh,state,time_lev,diag_physics,atm_input, &
+ subroutine driver_radiation_lw(itimestep,xtime_s,configs,mesh,state,time_lev,diag_physics,atm_input, &
                                 sfc_input,tend_physics,its,ite)
 !=================================================================================================================
 
 !input arguments:
+ integer,intent(in):: itimestep
  type(mpas_pool_type),intent(in):: mesh
  type(mpas_pool_type),intent(in):: configs
  integer,intent(in):: its,ite
@@ -909,6 +913,9 @@
 
 !copy MPAS arrays to local arrays:
  call radiation_lw_from_MPAS(xtime_s,configs,mesh,state,time_lev,diag_physics,atm_input,sfc_input,its,ite)
+#ifdef STOCHASTIC_PHYSICS
+ if(trim(radt_lw_scheme) == "rrtmg_lw") call spp_rad_from_MPAS(configs,tend_physics,itimestep,its,ite)
+#endif
 
 !call to longwave radiation scheme:
  radiation_lw_select: select case (trim(radt_lw_scheme))

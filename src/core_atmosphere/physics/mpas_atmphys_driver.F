@@ -249,7 +249,7 @@
        call allocate_radiation_lw(block%configs,xtime_s)
 !$OMP PARALLEL DO
        do thread=1,nThreads
-          call driver_radiation_lw(xtime_s,block%configs,mesh,state,time_lev,diag_physics, &
+          call driver_radiation_lw(itimestep,xtime_s,block%configs,mesh,state,time_lev,diag_physics, &
                                    atm_input,sfc_input,tend_physics, &
                                    cellSolveThreadStart(thread),cellSolveThreadEnd(thread))
        end do
