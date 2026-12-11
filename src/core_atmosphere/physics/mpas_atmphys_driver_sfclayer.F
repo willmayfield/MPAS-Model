@@ -8,6 +8,8 @@
 !=================================================================================================================
  module mpas_atmphys_driver_sfclayer
  use mpas_kind_types
+ use mpas_derived_types,only: MPAS_LOG_CRIT
+ use mpas_log,only: mpas_log_write
  use mpas_pool_routines
  use mpas_timer, only : mpas_timer_start, mpas_timer_stop
 
@@ -47,6 +49,7 @@
 ! driver_sfclayer      : main driver (called from subroutine physics_driver).
 ! sfclayer_from_MPAS   : initialize local arrays.
 ! sfclayer_to_MPAS     : copy local arrays to MPAS arrays.
+! spp_sfc_from_MPAS    : SPP pattern for the MYNN surface layer.
 !
 ! WRF physics called from driver_sfclayer:
 ! ----------------------------------------
@@ -218,6 +221,7 @@
        if(.not.allocated(snowh_p)) allocate(snowh_p(ims:ime,jms:jme))
        if(.not.allocated(ch_p)   ) allocate(ch_p(ims:ime,jms:jme)   )
        if(.not.allocated(qcg_p)  ) allocate(qcg_p(ims:ime,jms:jme)  )
+       if(.not.allocated(pattern_spp_sfc)) allocate(pattern_spp_sfc(ims:ime,kms:kme,jms:jme))
        if(config_frac_seaice) then
           if(.not.allocated(ch_sea)) allocate(ch_sea(ims:ime,jms:jme))
        endif
@@ -227,6 +231,7 @@
        if(.not.allocated(ch_p)   ) allocate(ch_p(ims:ime,jms:jme)   )
        if(.not.allocated(cqs_p)  ) allocate(cqs_p(ims:ime,jms:jme)  )
        if(.not.allocated(qcg_p)  ) allocate(qcg_p(ims:ime,jms:jme)  )
+       if(.not.allocated(pattern_spp_sfc)) allocate(pattern_spp_sfc(ims:ime,kms:kme,jms:jme))
        if(config_frac_seaice) then
           if(.not.allocated(ch_sea) ) allocate(ch_sea(ims:ime,jms:jme) )
           if(.not.allocated(cqs_sea)) allocate(cqs_sea(ims:ime,jms:jme))
@@ -381,6 +386,7 @@
        if(allocated(snowh_p)) deallocate(snowh_p)
        if(allocated(ch_p)   ) deallocate(ch_p   )
        if(allocated(qcg_p)  ) deallocate(qcg_p  )
+       if(allocated(pattern_spp_sfc)) deallocate(pattern_spp_sfc)
        if(config_frac_seaice) then
           if(allocated(ch_sea)) deallocate(ch_sea)
        endif
@@ -389,6 +395,7 @@
        if(allocated(snowh_p)) deallocate(snowh_p)
        if(allocated(ch_p)   ) deallocate(ch_p   )
        if(allocated(qcg_p)  ) deallocate(qcg_p  )
+       if(allocated(pattern_spp_sfc)) deallocate(pattern_spp_sfc)
        if(config_frac_seaice) then
           if(allocated(ch_sea)) deallocate(ch_sea)
        endif
@@ -1142,14 +1149,76 @@
 
  end subroutine init_sfclayer
 
+#ifdef STOCHASTIC_PHYSICS
 !=================================================================================================================
- subroutine driver_sfclayer(itimestep,configs,mesh,diag_physics,sfc_input,its,ite)
+ subroutine spp_sfc_from_MPAS(configs,tend_physics,itimestep,spp_sfc,its,ite)
+!=================================================================================================================
+!SPP pattern for the MYNN surface layer, clipped at +/- config_spp_sfc_stddev_cutoff standard deviations.
+
+!input arguments:
+ type(mpas_pool_type),intent(in):: configs
+ type(mpas_pool_type),intent(in):: tend_physics
+
+ integer,intent(in):: itimestep,its,ite
+
+!output arguments:
+ integer,intent(out):: spp_sfc
+
+!local variables:
+ integer:: i,k,j
+ real(kind=RKIND):: spp_pert,spp_limit
+
+!local pointers:
+ logical,pointer:: do_sppt
+ integer,pointer:: config_spp_sfc
+ real(kind=RKIND),pointer:: config_sppt_1
+ real(kind=RKIND),pointer:: config_spp_sfc_stddev_cutoff
+ real(kind=RKIND),dimension(:,:),pointer:: stoch_pattern_sppt
+!-----------------------------------------------------------------------------------------------------------------
+
+ spp_sfc = 0
+
+ call mpas_pool_get_config(configs,'config_spp_sfc',config_spp_sfc)
+ if(config_spp_sfc /= 1) return
+
+ call mpas_pool_get_config(configs,'do_sppt',do_sppt)
+ if(.not. do_sppt) &
+    call mpas_log_write('config_spp_sfc = 1 requires do_sppt = true to generate the perturbation pattern', &
+                        messageType=MPAS_LOG_CRIT)
+
+!pattern not yet valid at the first time-step:
+ if(itimestep == 1) return
+
+ call mpas_pool_get_config(configs,'config_sppt_1',config_sppt_1)
+ call mpas_pool_get_config(configs,'config_spp_sfc_stddev_cutoff',config_spp_sfc_stddev_cutoff)
+ call mpas_pool_get_array(tend_physics,'stoch_pattern_sppt',stoch_pattern_sppt)
+
+ spp_limit = config_spp_sfc_stddev_cutoff * config_sppt_1
+
+ do j = jts,jte
+ do k = kts,kte
+ do i = its,ite
+    spp_pert = stoch_pattern_sppt(k,i) - 1._RKIND
+    if(spp_limit > 0._RKIND) spp_pert = max(min(spp_pert,spp_limit),-spp_limit)
+    pattern_spp_sfc(i,k,j) = spp_pert
+ enddo
+ enddo
+ enddo
+
+ spp_sfc = 1
+
+ end subroutine spp_sfc_from_MPAS
+#endif
+
+!=================================================================================================================
+ subroutine driver_sfclayer(itimestep,configs,mesh,diag_physics,sfc_input,tend_physics,its,ite)
 !=================================================================================================================
 
 !input and inout arguments:
  type(mpas_pool_type),intent(in):: mesh
  type(mpas_pool_type),intent(in):: configs
  type(mpas_pool_type),intent(in):: sfc_input
+ type(mpas_pool_type),intent(in):: tend_physics
 
  integer,intent(in):: its,ite
  integer,intent(in):: itimestep
@@ -1167,6 +1236,7 @@
 
 !local variables:
  integer:: initflag
+ integer:: spp_sfc
  real(kind=RKIND):: dx
 
 !CCPP-compliant flags:
@@ -1190,6 +1260,13 @@
 
 !copy all MPAS arrays to rectanguler grid:
  call sfclayer_from_MPAS(configs,mesh,diag_physics,sfc_input,its,ite)
+
+!SPP for the MYNN surface layer schemes:
+ spp_sfc = 0
+#ifdef STOCHASTIC_PHYSICS
+ if(trim(sfclayer_scheme) == "sf_mynn" .or. trim(sfclayer_scheme) == "sf_mynnsfclay") &
+    call spp_sfc_from_MPAS(configs,tend_physics,itimestep,spp_sfc,its,ite)
+#endif
 
  dx = sqrt(maxval(areaCell))
 
@@ -1346,7 +1423,8 @@
                    ep1      = ep_1       , ep2       = ep_2     , karman   = karman      , &
                    ustm     = ustm_p     , ck        = ck_p     , cka      = cka_p       , &
                    cd       = cd_p       , cda       = cda_p    , ch       = ch_p        , &
-                   qcg      = qcg_p      , spp_pbl   = spp_pbl  , isftcflx = isftcflx    , &
+                   qcg      = qcg_p      , spp_pbl   = spp_sfc  , isftcflx = isftcflx    , &
+                   pattern_spp_pbl = pattern_spp_sfc                                   , &
                    iz0tlnd  = iz0tlnd    , itimestep = initflag                          , &
                    errmsg   = errmsg     , errflg    = errflg                            , &
                    ids = ids , ide = ide , jds = jds , jde = jde , kds = kds , kde = kde , &
@@ -1377,7 +1455,8 @@
                       ep1      = ep_1       , ep2       = ep_2     , karman   = karman      , &
                       ustm     = ustm_sea   , ck        = ck_sea   , cka      = cka_sea     , &
                       cd       = cd_sea     , cda       = cda_sea  , ch       = ch_sea      , &
-                      qcg      = qcg_p      , spp_pbl   = spp_pbl  , isftcflx = isftcflx    , &
+                      qcg      = qcg_p      , spp_pbl   = spp_sfc  , isftcflx = isftcflx    , &
+                      pattern_spp_pbl = pattern_spp_sfc                                   , &
                       iz0tlnd  = iz0tlnd    , itimestep = initflag                          , &
                       errmsg   = errmsg     , errflg    = errflg                            , &
                       ids = ids , ide = ide , jds = jds , jde = jde , kds = kds , kde = kde , &
@@ -1413,7 +1492,8 @@
                    ustm     = ustm_p     , ck        = ck_p     , cka      = cka_p       , &
                    cd       = cd_p       , cda       = cda_p    , ch       = ch_p        , &
                    xice     =xice_P      , xice_threshold       = xice_threshold         , &
-                   spp_pbl               = spp_pbl                                       , &
+                   spp_pbl               = spp_sfc                                       , &
+                   pattern_spp_pbl       = pattern_spp_sfc                               , &
                    sf_mynn_sfcflux_land  = sf_mynn_sfcflux_land                          , &
                    sf_mynn_sfcflux_water = sf_mynn_sfcflux_water                         , &
                    flagc_lsm             = lsm_scheme                                    , &
@@ -1447,7 +1527,8 @@
                       ustm     = ustm_sea   , ck        = ck_sea   , cka      = cka_sea     , &
                       cd       = cd_sea     , cda       = cda_sea  , ch       = ch_sea      , &
                       xice     =xice_P      , xice_threshold       = xice_threshold         , & 
-                      spp_pbl               = spp_pbl                                       , &
+                      spp_pbl               = spp_sfc                                       , &
+                      pattern_spp_pbl       = pattern_spp_sfc                               , &
                       sf_mynn_sfcflux_land  = sf_mynn_sfcflux_land                          , &
                       sf_mynn_sfcflux_water = sf_mynn_sfcflux_water     	            , &
                       flagc_lsm    	    = lsm_scheme 	      	      	            , &
