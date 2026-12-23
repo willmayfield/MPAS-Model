@@ -17,6 +17,9 @@
  use mpas_atmphys_camrad_init
  use mpas_atmphys_rrtmg_lwinit
  use mpas_atmphys_vars
+#ifdef STOCHASTIC_PHYSICS
+ use mpas_atmphys_spp,only: spp_rad_perturb_re
+#endif
 
 !wrf physics:
  use module_ra_cam            
@@ -146,6 +149,9 @@
        if(.not.allocated(recloud_p)    ) allocate(recloud_p(ims:ime,kms:kme,jms:jme)       )
        if(.not.allocated(reice_p)      ) allocate(reice_p(ims:ime,kms:kme,jms:jme)         )
        if(.not.allocated(resnow_p)     ) allocate(resnow_p(ims:ime,kms:kme,jms:jme)        )
+#ifdef STOCHASTIC_PHYSICS
+       if(.not.allocated(pattern_spp_rad)) allocate(pattern_spp_rad(ims:ime,kms:kme,jms:jme))
+#endif
        if(.not.allocated(rrecloud_p)   ) allocate(rrecloud_p(ims:ime,kms:kme,jms:jme)      )
        if(.not.allocated(rreice_p)     ) allocate(rreice_p(ims:ime,kms:kme,jms:jme)        )
        if(.not.allocated(rresnow_p)    ) allocate(rresnow_p(ims:ime,kms:kme,jms:jme)       )
@@ -248,6 +254,9 @@
        if(allocated(recloud_p)    ) deallocate(recloud_p    )
        if(allocated(reice_p)      ) deallocate(reice_p      )
        if(allocated(resnow_p)     ) deallocate(resnow_p     )
+#ifdef STOCHASTIC_PHYSICS
+       if(allocated(pattern_spp_rad)) deallocate(pattern_spp_rad)
+#endif
        if(allocated(rrecloud_p)   ) deallocate(rrecloud_p   )
        if(allocated(rreice_p)     ) deallocate(rreice_p     )
        if(allocated(rresnow_p)    ) deallocate(rresnow_p    )
@@ -909,6 +918,9 @@
 
 !copy MPAS arrays to local arrays:
  call radiation_lw_from_MPAS(xtime_s,configs,mesh,state,time_lev,diag_physics,atm_input,sfc_input,its,ite)
+#ifdef STOCHASTIC_PHYSICS
+ if(trim(radt_lw_scheme) == "rrtmg_lw") call spp_rad_perturb_re(configs,diag_physics,its,ite)
+#endif
 
 !call to longwave radiation scheme:
  radiation_lw_select: select case (trim(radt_lw_scheme))

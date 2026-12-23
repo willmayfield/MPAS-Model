@@ -1077,6 +1077,10 @@
 			<var name="uReconstructMeridional"/>
 #ifdef STOCHASTIC_PHYSICS
 			<var name="stoch_pattern_sppt"/>
+			<var name="stoch_pattern_spp_pbl"/>
+			<var name="stoch_pattern_spp_sfc"/>
+			<var name="stoch_pattern_spp_mp"/>
+			<var name="stoch_pattern_spp_rad"/>
 #endif
 
                         <!-- Begin Ertel PV diagnostics defined in diagnostics/Registry_pv.xml -->
@@ -3172,11 +3176,6 @@
                      description="=0:use buoyancy-flux functions;= 1:use O-Gorman (2011)"
                      possible_values="0,1"/>
 
-                <nml_option name="config_spp_pbl" type="integer" default_value="0" in_defaults="false"
-                     units="-"
-                     description="configuration for spp boundary layer"
-                     possible_values="`0: off',`1: activated'"/>
-
                 <nml_option name="config_bucket_radt" type="real" default_value="1.0e9" in_defaults="false"
                      units="-"
                      description="threshold above which accumulated radiation diagnostics are reset"
@@ -4438,6 +4437,20 @@
 
                 <var name="hv_oml"                type="real" dimensions="nCells Time" units="m^2 s^{-1}"
                      description="ocean mixed layer integrated v (meridional velocity)"/>
+
+#ifdef STOCHASTIC_PHYSICS
+                <var name="stoch_pattern_spp_pbl" type="real" dimensions="nVertLevels nCells Time" units="unitless"
+                     description="SPP perturbation pattern for the MYNN PBL schemes" />
+
+                <var name="stoch_pattern_spp_sfc" type="real" dimensions="nVertLevels nCells Time" units="unitless"
+                     description="SPP perturbation pattern for the MYNN surface layer schemes" />
+
+                <var name="stoch_pattern_spp_mp" type="real" dimensions="nVertLevels nCells Time" units="unitless"
+                     description="SPP perturbation pattern for TEMPO microphysics" />
+
+                <var name="stoch_pattern_spp_rad" type="real" dimensions="nVertLevels nCells Time" units="unitless"
+                     description="SPP perturbation pattern for the RRTMG cloud effective radii" />
+#endif
 
         </var_struct>
 #endif

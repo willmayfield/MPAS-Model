@@ -607,6 +607,13 @@
  real(kind=RKIND),dimension(:,:,:),allocatable:: &
     pattern_spp_pbl    !stochastic forcing for the MYMM PBL and surface layer schemes.
 
+#ifdef STOCHASTIC_PHYSICS
+ real(kind=RKIND),dimension(:,:,:),allocatable:: &
+    pattern_spp_sfc,  &!SPP pattern for the MYNN surface layer schemes.
+    pattern_spp_mp,   &!SPP pattern for the TEMPO microphysics scheme.
+    pattern_spp_rad    !SPP pattern for the RRTMG radiation codes.
+#endif
+
  real(kind=RKIND),dimension(:,:,:),allocatable:: &
     pattern_spp_lsm, field_sf    !stochastic forcing for the RUC LSM
 

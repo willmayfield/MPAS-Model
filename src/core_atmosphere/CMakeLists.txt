@@ -47,6 +47,9 @@ set(ATMOSPHERE_CORE_PHYSICS_SOURCES
     mpas_atmphys_lsm_noahmpinit.F
     mpas_atmphys_sfc_diagnostics.F
 )
+if (${STOCHASTIC_PHYSICS})
+    list(APPEND ATMOSPHERE_CORE_PHYSICS_SOURCES mpas_atmphys_spp.F)
+endif()
 list(TRANSFORM ATMOSPHERE_CORE_PHYSICS_SOURCES PREPEND physics/)
 
 ## Unused

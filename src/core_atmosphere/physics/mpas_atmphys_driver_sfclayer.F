@@ -13,6 +13,9 @@
 
  use mpas_atmphys_constants
  use mpas_atmphys_vars
+#ifdef STOCHASTIC_PHYSICS
+ use mpas_atmphys_spp,only: spp_pattern_from_MPAS
+#endif
 
  use module_sf_mynn,only: sfclay_mynn
  use module_sf_mynnsfc_driver,only: mynnsfc_driver,mynnsfc_init
@@ -218,6 +221,9 @@
        if(.not.allocated(snowh_p)) allocate(snowh_p(ims:ime,jms:jme))
        if(.not.allocated(ch_p)   ) allocate(ch_p(ims:ime,jms:jme)   )
        if(.not.allocated(qcg_p)  ) allocate(qcg_p(ims:ime,jms:jme)  )
+#ifdef STOCHASTIC_PHYSICS
+       if(.not.allocated(pattern_spp_sfc)) allocate(pattern_spp_sfc(ims:ime,kms:kme,jms:jme))
+#endif
        if(config_frac_seaice) then
           if(.not.allocated(ch_sea)) allocate(ch_sea(ims:ime,jms:jme))
        endif
@@ -229,6 +235,9 @@
        if(.not.allocated(qcg_p)  ) allocate(qcg_p(ims:ime,jms:jme)  )
        if(.not.allocated(uoce_p) ) allocate(uoce_p(ims:ime,jms:jme) )
        if(.not.allocated(voce_p) ) allocate(voce_p(ims:ime,jms:jme) )
+#ifdef STOCHASTIC_PHYSICS
+       if(.not.allocated(pattern_spp_sfc)) allocate(pattern_spp_sfc(ims:ime,kms:kme,jms:jme))
+#endif
        if(config_frac_seaice) then
           if(.not.allocated(ch_sea) ) allocate(ch_sea(ims:ime,jms:jme) )
           if(.not.allocated(cqs_sea)) allocate(cqs_sea(ims:ime,jms:jme))
@@ -383,6 +392,9 @@
        if(allocated(snowh_p)) deallocate(snowh_p)
        if(allocated(ch_p)   ) deallocate(ch_p   )
        if(allocated(qcg_p)  ) deallocate(qcg_p  )
+#ifdef STOCHASTIC_PHYSICS
+       if(allocated(pattern_spp_sfc)) deallocate(pattern_spp_sfc)
+#endif
        if(config_frac_seaice) then
           if(allocated(ch_sea)) deallocate(ch_sea)
        endif
@@ -393,6 +405,9 @@
        if(allocated(qcg_p)  ) deallocate(qcg_p  )
        if(allocated(uoce_p) ) deallocate(uoce_p )
        if(allocated(voce_p) ) deallocate(voce_p )
+#ifdef STOCHASTIC_PHYSICS
+       if(allocated(pattern_spp_sfc)) deallocate(pattern_spp_sfc)
+#endif
        if(config_frac_seaice) then
           if(allocated(ch_sea)) deallocate(ch_sea)
        endif
@@ -1173,6 +1188,7 @@
 
 !local variables:
  integer:: initflag
+ integer:: spp_sfc
  real(kind=RKIND):: dx
 
 !CCPP-compliant flags:
@@ -1196,6 +1212,12 @@
 
 !copy all MPAS arrays to rectanguler grid:
  call sfclayer_from_MPAS(configs,mesh,diag_physics,sfc_input,its,ite)
+
+ spp_sfc = 0
+#ifdef STOCHASTIC_PHYSICS
+ if(trim(sfclayer_scheme) == "sf_mynn" .or. trim(sfclayer_scheme) == "sf_mynnsfclay") &
+    call spp_pattern_from_MPAS(configs,diag_physics,'sfc',pattern_spp_sfc,spp_sfc,its,ite)
+#endif
 
  dx = sqrt(maxval(areaCell))
 
@@ -1352,7 +1374,10 @@
                    ep1      = ep_1       , ep2       = ep_2     , karman   = karman      , &
                    ustm     = ustm_p     , ck        = ck_p     , cka      = cka_p       , &
                    cd       = cd_p       , cda       = cda_p    , ch       = ch_p        , &
-                   qcg      = qcg_p      , spp_pbl   = spp_pbl  , isftcflx = isftcflx    , &
+                   qcg      = qcg_p      , spp_pbl   = spp_sfc  , isftcflx = isftcflx    , &
+#ifdef STOCHASTIC_PHYSICS
+                   pattern_spp_pbl = pattern_spp_sfc                                     , &
+#endif
                    iz0tlnd  = iz0tlnd    , itimestep = initflag                          , &
                    errmsg   = errmsg     , errflg    = errflg                            , &
                    ids = ids , ide = ide , jds = jds , jde = jde , kds = kds , kde = kde , &
@@ -1383,7 +1408,10 @@
                       ep1      = ep_1       , ep2       = ep_2     , karman   = karman      , &
                       ustm     = ustm_sea   , ck        = ck_sea   , cka      = cka_sea     , &
                       cd       = cd_sea     , cda       = cda_sea  , ch       = ch_sea      , &
-                      qcg      = qcg_p      , spp_pbl   = spp_pbl  , isftcflx = isftcflx    , &
+                      qcg      = qcg_p      , spp_pbl   = spp_sfc  , isftcflx = isftcflx    , &
+#ifdef STOCHASTIC_PHYSICS
+                      pattern_spp_pbl = pattern_spp_sfc                                     , &
+#endif
                       iz0tlnd  = iz0tlnd    , itimestep = initflag                          , &
                       errmsg   = errmsg     , errflg    = errflg                            , &
                       ids = ids , ide = ide , jds = jds , jde = jde , kds = kds , kde = kde , &
@@ -1419,7 +1447,10 @@
                    ustm     = ustm_p     , ck        = ck_p     , cka      = cka_p       , &
                    cd       = cd_p       , cda       = cda_p    , ch       = ch_p        , &
                    xice     = xice_p     , xice_threshold       = xice_threshold         , &
-                   spp_pbl               = spp_pbl                                       , &
+                   spp_pbl               = spp_sfc                                       , &
+#ifdef STOCHASTIC_PHYSICS
+                   pattern_spp_pbl       = pattern_spp_sfc                               , &
+#endif
                    sf_mynn_sfcflux_land  = sf_mynn_sfcflux_land                          , &
                    sf_mynn_sfcflux_water = sf_mynn_sfcflux_water                         , &
                    flagc_lsm             = lsm_scheme                                    , &
@@ -1453,7 +1484,10 @@
                       ustm     = ustm_sea   , ck        = ck_sea   , cka      = cka_sea     , &
                       cd       = cd_sea     , cda       = cda_sea  , ch       = ch_sea      , &
                       xice     = xice_p     , xice_threshold       = xice_threshold         , & 
-                      spp_pbl               = spp_pbl                                       , &
+                      spp_pbl               = spp_sfc                                       , &
+#ifdef STOCHASTIC_PHYSICS
+                      pattern_spp_pbl       = pattern_spp_sfc                               , &
+#endif
                       sf_mynn_sfcflux_land  = sf_mynn_sfcflux_land                          , &
                       sf_mynn_sfcflux_water = sf_mynn_sfcflux_water     	            , &
                       flagc_lsm    	    = lsm_scheme 	      	      	            , &

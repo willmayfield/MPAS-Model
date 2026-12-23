@@ -16,6 +16,9 @@
  use mpas_atmphys_camrad_init
  use mpas_atmphys_rrtmg_swinit
  use mpas_atmphys_vars
+#ifdef STOCHASTIC_PHYSICS
+ use mpas_atmphys_spp,only: init_spp_rad,spp_rad_perturb_re
+#endif
  
 !wrf physics:
  use module_mp_thompson_aerosols
@@ -151,6 +154,9 @@
        if(.not.allocated(recloud_p)    ) allocate(recloud_p(ims:ime,kms:kme,jms:jme)       )
        if(.not.allocated(reice_p)      ) allocate(reice_p(ims:ime,kms:kme,jms:jme)         )
        if(.not.allocated(resnow_p)     ) allocate(resnow_p(ims:ime,kms:kme,jms:jme)        )
+#ifdef STOCHASTIC_PHYSICS
+       if(.not.allocated(pattern_spp_rad)) allocate(pattern_spp_rad(ims:ime,kms:kme,jms:jme))
+#endif
 
        if(.not.allocated(alswvisdir_p) ) allocate(alswvisdir_p(ims:ime,jms:jme)            )
        if(.not.allocated(alswvisdif_p) ) allocate(alswvisdif_p(ims:ime,jms:jme)            )
@@ -287,6 +293,9 @@
        if(allocated(recloud_p)    ) deallocate(recloud_p    )
        if(allocated(reice_p)      ) deallocate(reice_p      )
        if(allocated(resnow_p)     ) deallocate(resnow_p     )
+#ifdef STOCHASTIC_PHYSICS
+       if(allocated(pattern_spp_rad)) deallocate(pattern_spp_rad)
+#endif
 
        if(allocated(alswvisdir_p) ) deallocate(alswvisdir_p )
        if(allocated(alswvisdif_p) ) deallocate(alswvisdif_p )
@@ -920,6 +929,10 @@
 
  call mpas_pool_get_config(configs,'config_radt_sw_scheme',radt_sw_scheme)
 
+#ifdef STOCHASTIC_PHYSICS
+ call init_spp_rad(configs)
+#endif
+
 !call to shortwave radiation scheme:
  radiation_sw_select: select case (trim(radt_sw_scheme))
     case ("rrtmg_sw")
@@ -978,6 +991,9 @@
 
 !copy MPAS arrays to local arrays:
  call radiation_sw_from_MPAS(configs,mesh,state,time_lev,diag_physics,atm_input,sfc_input,xtime_s,its,ite)
+#ifdef STOCHASTIC_PHYSICS
+ if(trim(radt_sw_scheme) == "rrtmg_sw") call spp_rad_perturb_re(configs,diag_physics,its,ite)
+#endif
 
 ! This should be OMP MASTER with barrier afterwards or OMP SINGLE, since declin and solcon
 ! are global variables in mpas_atmphys_vars.F and race conditions may occur otherwise!

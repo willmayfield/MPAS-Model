@@ -40,7 +40,7 @@ module atm_core
       use mpas_atm_chemistry, only: chemistry_init
 #endif
 #ifdef STOCHASTIC_PHYSICS
-      use mpas_stochastic_physics, only : stochastic_physics_pattern_init, dosppt
+      use mpas_stochastic_physics, only : stochastic_physics_pattern_init, dosppt, dospp
 #endif
 
       implicit none
@@ -306,7 +306,7 @@ module atm_core
 #ifdef STOCHASTIC_PHYSICS
       ! 
       ! init stochastic pattern generation
-      if (dosppt(domain)) then
+      if (dosppt(domain) .or. dospp(domain)) then
         call stochastic_physics_pattern_init (domain)
       endif
 #endif
@@ -1064,7 +1064,7 @@ module atm_core
 #endif
       use mpas_atm_halos, only: exchange_halo_group
 #ifdef STOCHASTIC_PHYSICS
-      use mpas_stochastic_physics, only : stochastic_physics_pattern_adv, dosppt
+      use mpas_stochastic_physics, only : stochastic_physics_pattern_adv, stochastic_physics_spp_adv, dosppt, dospp
 #endif
    
       implicit none
@@ -1089,6 +1089,11 @@ module atm_core
       call mpas_get_timeInterval(interval=xtimeTime, S=s, S_n=s_n, S_d=s_d, ierr=ierr)         
       xtime_s = (s + s_n / s_d)
 
+#ifdef STOCHASTIC_PHYSICS
+      if (dospp(domain)) then
+        call stochastic_physics_spp_adv(itimestep)
+      endif
+#endif
 
 #ifdef DO_PHYSICS
       !proceed with physics if moist_physics is set to true:

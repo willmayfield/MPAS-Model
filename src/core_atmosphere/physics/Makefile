@@ -58,6 +58,17 @@ OBJS = \
 	mpas_atmphys_update.o              \
 	mpas_atmphys_vars.o
 
+ifeq "$(STOCHASTIC_PHYSICS)" "true"
+OBJS += mpas_atmphys_spp.o
+
+mpas_atmphys_spp.o: \
+	mpas_atmphys_vars.o \
+	physics_noaa/TEMPO/module_mp_tempo_cfgs.o
+
+mpas_atmphys_driver_microphysics.o mpas_atmphys_driver_pbl.o mpas_atmphys_driver_sfclayer.o \
+mpas_atmphys_driver_radiation_lw.o mpas_atmphys_driver_radiation_sw.o: mpas_atmphys_spp.o
+endif
+
 lookup_tables:
 	./checkout_data_files.sh
 

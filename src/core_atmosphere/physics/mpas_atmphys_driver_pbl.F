@@ -13,6 +13,9 @@
 
  use mpas_atmphys_constants
  use mpas_atmphys_vars
+#ifdef STOCHASTIC_PHYSICS
+ use mpas_atmphys_spp,only: spp_pattern_from_MPAS
+#endif
 
  use bl_mynn,only: bl_mynn_init
  use module_bl_mynn,only: mynn_bl_driver
@@ -1547,14 +1550,14 @@
                    bl_mynn_ess,         &
                    bl_mynn_tkebudget,   &
                    bl_mynn_diags2d,     &
-                   bl_mynn_diags3d,     &
-                   spp_pbl
+                   bl_mynn_diags3d
 
  real(kind=RKIND),pointer:: bl_mynn_closure
 
 !local variables:
  integer:: initflag
  integer:: i,k,j
+ integer:: spp_pbl
  logical:: mix_chem
 
 !CCPP-compliant flags:
@@ -1577,6 +1580,12 @@
 
 !copy MPAS arrays to local arrays:
  call pbl_from_MPAS(configs,state,mesh,sfc_input,diag_physics,tend_physics,its,ite)
+
+ spp_pbl = 0
+#ifdef STOCHASTIC_PHYSICS
+ if(trim(pbl_scheme) == "bl_mynn" .or. trim(pbl_scheme) == "bl_mynnedmf") &
+    call spp_pattern_from_MPAS(configs,diag_physics,'pbl',pattern_spp_pbl,spp_pbl,its,ite)
+#endif
 
  initflag = 1
  if(config_do_restart .or. itimestep > 1) initflag = 0
@@ -1630,7 +1639,6 @@
        call mpas_pool_get_config(configs,'config_mynn_mixqt'      ,bl_mynn_mixqt      )
        call mpas_pool_get_config(configs,'config_mynn_tkeadvect'  ,bl_mynn_tkeadvect  )
        call mpas_pool_get_config(configs,'config_mynn_tkebudget'  ,bl_mynn_tkebudget  )
-       call mpas_pool_get_config(configs,'config_spp_pbl'         ,spp_pbl            )
 !      call mpas_log_write(' ')
 !      call mpas_log_write('--- enter subroutine mynn_bl_driver:')
 !      call mpas_log_write('--- config_mynn_cloudpdf    = $i',intArgs=(/bl_mynn_cloudpdf/))
@@ -1740,7 +1748,6 @@
        call mpas_pool_get_config(configs,'config_mynn_ess'        ,bl_mynn_ess        )
        call mpas_pool_get_config(configs,'config_mynn_tkeadvect'  ,bl_mynn_tkeadvect  )
        call mpas_pool_get_config(configs,'config_mynn_tkebudget'  ,bl_mynn_tkebudget  )
-       call mpas_pool_get_config(configs,'config_spp_pbl'         ,spp_pbl            )
        call mpas_pool_get_config(configs,'config_mynn_enh_mix'    ,enh_mix            )
 
 !      call mpas_log_write(' ')

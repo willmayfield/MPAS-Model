@@ -17,6 +17,9 @@
  use mpas_atmphys_init_tempo
  use mpas_atmphys_interface
  use mpas_atmphys_vars
+#ifdef STOCHASTIC_PHYSICS
+ use mpas_atmphys_spp,only: init_spp_mp,spp_pattern_from_MPAS
+#endif
 
 !wrf physics:
  use module_mp_kessler
@@ -111,6 +114,10 @@
  character(len=StrKIND),pointer:: nssl_moments
  logical,pointer:: config_tempo_aerosolaware,config_tempo_hailaware
  logical,pointer:: config_tempo_ml_for_bl_nc
+#ifdef STOCHASTIC_PHYSICS
+ logical,pointer:: do_spp
+ integer,pointer:: config_spp_mp
+#endif
 !-----------------------------------------------------------------------------------------------------------------
 
  call mpas_pool_get_config(configs,'config_microp_scheme',microp_scheme)
@@ -231,6 +238,15 @@
              if(.not.allocated(cldfrac_p) ) allocate(cldfrac_p(ims:ime,kms:kme,jms:jme))
              if(.not.allocated(qcbl_p) ) allocate(qcbl_p(ims:ime,kms:kme,jms:jme))
           endif
+
+#ifdef STOCHASTIC_PHYSICS
+          !left unallocated when SPP is off, so that tempo_run sees spp_pattern as not present:
+          call mpas_pool_get_config(configs,'do_spp',do_spp)
+          call mpas_pool_get_config(configs,'config_spp_mp',config_spp_mp)
+          if(do_spp .and. config_spp_mp > 0) then
+             if(.not.allocated(pattern_spp_mp)) allocate(pattern_spp_mp(ims:ime,kms:kme,jms:jme))
+          endif
+#endif
 
         case("mp_nssl2m")
           if(.not.allocated(qh_p) ) allocate(qh_p(ims:ime,kms:kme,jms:jme))
@@ -394,6 +410,10 @@
              if(allocated(qcbl_p) ) deallocate(qcbl_p)
           endif
 
+#ifdef STOCHASTIC_PHYSICS
+          if(allocated(pattern_spp_mp)) deallocate(pattern_spp_mp)
+#endif
+
         case("mp_nssl2m")
           if(allocated(qh_p) ) deallocate(qh_p )
           if(allocated(nc_p) ) deallocate(nc_p )
@@ -486,6 +506,9 @@
          hailaware_flag=config_tempo_hailaware, &
          refl10cm_from_melting_flag=config_tempo_refl10cm_from_melting, &
          ml_for_bl_nc_flag=config_tempo_ml_for_bl_nc, tempo_cfgs=tempo_cfgs)
+#ifdef STOCHASTIC_PHYSICS
+       call init_spp_mp(configs,tempo_cfgs)
+#endif
 
        if (config_tempo_aerosolaware) then
           call init_tempo_aerosols_forMPAS(do_restart,dminfo,mesh,state,time_lev,diag_physics)
@@ -538,6 +561,9 @@
  integer:: i,j,k
  integer, pointer :: do_diag_dbz
  logical :: do_diag_dbz_flag
+#ifdef STOCHASTIC_PHYSICS
+ integer:: spp_mp
+#endif
 
 !CCPP-compliant flags:
  character(len=StrKIND):: errmsg
@@ -570,6 +596,9 @@
 
 !... initialization of soundings for non-hydrostatic dynamical cores.
  call microphysics_from_MPAS(configs,mesh,state,time_lev,diag,diag_physics,tend_physics,its,ite)
+#ifdef STOCHASTIC_PHYSICS
+ if(allocated(pattern_spp_mp)) call spp_pattern_from_MPAS(configs,diag_physics,'mp',pattern_spp_mp,spp_mp,its,ite)
+#endif
 
 !... call to different cloud microphysics schemes:
  microp_select: select case(trim(microp_scheme))
@@ -608,6 +637,9 @@
             nc      = nc_p       , nwfa       = nwfa_p    , nifa   = nifa_p  , &
             pii     = pi_p       , p          = pres_p    , dz     = dz_p    , &
             qc_bl   = qcbl_p     , qcfrac_bl  = cldfrac_p                    , &          
+#ifdef STOCHASTIC_PHYSICS
+            spp_pattern = pattern_spp_mp                                     , &
+#endif
             ids = ids , ide = ide , jds = jds , jde = jde , kds = kds , kde = kde , &
             ims = ims , ime = ime , jms = jms , jme = jme , kms = kms , kme = kme , &
             its = its , ite = ite , jts = jts , jte = jte , kts = kts , kte = kte , &
